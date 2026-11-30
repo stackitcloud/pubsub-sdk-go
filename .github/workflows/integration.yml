@@ -1,0 +1,103 @@
+# Copyright 2026 Schwarz Digits Cloud GmbH & Co. KG
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Integration Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: 'STACKIT Project ID (overrides STACKIT_PROJECT_ID secret)'
+        required: false
+        type: string
+      region:
+        description: 'STACKIT Region (overrides STACKIT_REGION variable, default: eu01)'
+        required: false
+        type: string
+      control_plane_base_url:
+        description: 'PubSub Control Plane API base URL (overrides CONTROL_PLANE_BASE_URL variable)'
+        required: false
+        type: string
+      environment:
+        description: 'PubSub Data Plane host (overrides DATA_PLANE_ENVIRONMENT variable)'
+        required: false
+        type: string
+      token_custom_uri:
+        description: 'Service account token endpoint (overrides TOKEN_CUSTOM_URI variable)'
+        required: false
+        type: string
+      publisher_mail:
+        description: 'Service account email for topic/subscription access (overrides PUBLISHER_MAIL variable / auto-derived email)'
+        required: false
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: Test & Resource Management
+    runs-on: ubuntu-latest
+    env:
+      PROJECT_ID: ${{ inputs.project_id || secrets.STACKIT_PROJECT_ID }}
+      REGION: ${{ inputs.region || vars.STACKIT_REGION || 'eu01' }}
+      BASE_URL: ${{ inputs.control_plane_base_url || vars.CONTROL_PLANE_BASE_URL || 'https://pubsub.api.qa.stackit.cloud/v1alpha' }}
+      ENVIRONMENT: ${{ inputs.environment || vars.DATA_PLANE_ENVIRONMENT || 'pubsub.eu01.qa.onstackit.cloud' }}
+      TOKEN_CUSTOM_URI: ${{ inputs.token_custom_uri || vars.TOKEN_CUSTOM_URI || 'https://service-account.api.qa.stackit.cloud/token' }}
+      PUBLISHER_MAIL: ${{ inputs.publisher_mail || vars.PUBLISHER_MAIL }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+
+      - name: Set up Stackit CLI
+        run: |
+          echo "Stackit CLI Installation"
+          sudo snap install stackit --classic
+
+      - name: Authenticate STACKIT CLI
+        env:
+          STACKIT_SERVICE_ACCOUNT_KEY: ${{ secrets.STACKIT_SERVICE_ACCOUNT_KEY }}
+        run: |
+          stackit config set --token-custom-endpoint "$TOKEN_CUSTOM_URI"
+          stackit auth activate-service-account
+
+      - name: Create PubSub Topic and Subscription
+        env:
+          STACKIT_SERVICE_ACCOUNT_KEY: ${{ secrets.STACKIT_SERVICE_ACCOUNT_KEY }}
+        run: ./scripts/create-pubsub-resources.sh
+
+      - name: Run Integration Tests
+        env:
+          SERVICE_ACCOUNT_TOKEN: ${{ secrets.STACKIT_SERVICE_ACCOUNT_KEY }}
+        run: make test
+
+      - name: Cleanup - Delete STACKIT Resources
+        if: always()
+        run: ./scripts/delete-pubsub-resources.sh

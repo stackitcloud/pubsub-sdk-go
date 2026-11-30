@@ -17,13 +17,17 @@ name: CI Pipeline
 on:
   push:
     branches:
-      - '*'
+      - main
     tags:
       - 'v*.*'
   pull_request:
     branches:
-      - '*'
+      - main
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -40,11 +44,8 @@ jobs:
         with:
           go-version-file: 'go.mod'
 
-      - name: Install addlicense
-        run: go install github.com/google/addlicense@latest
-
       - name: Verify Headers
-        run: addlicense -check -c "Schwarz Digits Cloud GmbH & Co. KG" -l apache .
+        run: make license-check
 
   check-generated-and-lint-code:
     name: Check Generated files and lint Code
@@ -61,82 +62,16 @@ jobs:
       - name: Run Make Generate
         run: make generate
 
+      - name: Run Make Prepare
+        run: make prepare
+
       - name: Check for Uncommitted Changes
         run: |
           if [ -n "$(git status --porcelain)" ]; then
-            echo "::error::Files were modified after running 'make generate'. Please run 'make generate' locally and commit the changes."
+            echo "::error::Files were modified after running 'make generate' and 'make prepare'. Please run them locally and commit the changes."
             git status
             git diff
             exit 1
           else
-            echo "Generated code is up to date!"
+            echo "Generated code and formatting are up to date!"
           fi
-
-      - name: Run Make Prepare
-        run: make prepare
-
-  test-and-resources:
-    name: Test & Resource Management
-    runs-on: ubuntu-latest
-    env:
-      ENVIRONMENT: pubsub.eu01.qa.onstackit.cloud
-      TOKEN_CUSTOM_URI: https://accounts.qa.stackit.cloud/oauth/v2/token
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Install Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: 'go.mod'
-
-      - name: Set up Stackit CLI
-        run: |
-          echo "Stackit CLI Installation"
-          sudo snap install stackit --classic
-
-      - name: Import QA Profile and Login
-        env:
-          STACKIT_SERVICE_ACCOUNT_KEY: ${{ secrets.STACKIT_SERVICE_ACCOUNT_KEY }}
-          STACKIT_QA_ENV_JSON: ${{ secrets.STACKIT_QA_ENV_JSON }}
-        run: |
-          echo "$STACKIT_QA_ENV_JSON" > "$RUNNER_TEMP/qa-env.json"
-          
-            if stackit config profile list | grep -q "pubsub-qa"; then
-              echo "Profile 'pubsub-qa' found, deleting it."
-              stackit config profile unset -y || true
-              stackit config profile delete pubsub-qa -y --verbosity debug
-              echo "deleted"
-            else
-              echo "Profile 'pubsub-qa' not found, skipping deletion."
-            fi
-          
-            echo "pubsub-qa should been removed. Creating..."
-            stackit config profile import -c "@$RUNNER_TEMP/qa-env.json" --name pubsub-qa
-            stackit config profile set pubsub-qa
-            stackit config set --token-custom-endpoint "$TOKEN_CUSTOM_URI"
-            stackit auth activate-service-account --verbosity debug # key is being read out from the env STACKIT_SERVICE_ACCOUNT_KEY
-
-      - name: Create PubSub Topic and Subscription
-        run: ./scripts/create-pubsub-resources.sh
-
-      - name: Run Unit Tests
-        run: make test ENABLE_TEST_COVERAGE=true
-        env:
-          TOPIC_ID: ${{ env.TOPIC_ID }}
-          SUBSCRIPTION_ID: ${{ env.SUBSCRIPTION_ID }}
-          ENVIRONMENT: ${{ env.ENVIRONMENT }}
-          TOKEN_CUSTOM_URI: ${{ env.TOKEN_CUSTOM_URI }}
-          SERVICE_ACCOUNT_TOKEN: ${{ secrets.STACKIT_SERVICE_ACCOUNT_KEY }}
-
-      - name: Cleanup - Delete STACKIT Resources
-        if: always()
-        run: |
-          ./scripts/delete-pubsub-resources.sh
-
-      - name: Delete QA Profile
-        if: always()
-        run: stackit config profile delete pubsub-qa -y
