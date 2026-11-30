@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Copyright 2026 Schwarz Digits Cloud GmbH & Co. KG
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,11 +13,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+set -e
 
 # Configuration
-BASE_URL="https://pubsub.api.qa.stackit.cloud/v1alpha"
-PROJECT_ID="0ec85b07-ecb2-4253-9ba8-25ae06db1b7a"
-REGION="eu01"
+: "${PROJECT_ID:?Environment variable PROJECT_ID is required}"
+REGION="${REGION:-eu01}"
+BASE_URL="${BASE_URL:-https://pubsub.api.qa.stackit.cloud/v1alpha}"
 
 if [ -z "$TOPIC_ID" ]; then
     echo "No TOPIC_ID found, skipping cleanup."
@@ -30,7 +31,7 @@ TOKEN=$(stackit auth get-access-token)
 # We use force=true query parameter on the topic deletion to perform a cascading delete of the topic
 # and all of its active subscriptions.
 echo "Cleaning up Topic: $TOPIC_ID with force=true"
-DELETE_RESPONSE=$(curl -sk -w "\n%{http_code}" -X DELETE \
+DELETE_RESPONSE=$(curl -s -w "\n%{http_code}" -X DELETE \
   -H "Authorization: Bearer ${TOKEN}" \
   --url "${BASE_URL}/projects/${PROJECT_ID}/regions/${REGION}/topics/${TOPIC_ID}?force=true")
 
