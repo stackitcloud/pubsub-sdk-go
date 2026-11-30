@@ -94,15 +94,20 @@ The project uses a `Makefile` for standard development tasks:
 
 ### What Runs in CI
 
-Every push and pull request triggers our GitHub Actions CI pipeline (`.github/workflows/ci.yml`), which executes two jobs:
+Our GitHub Actions pipelines are split into two workflows:
 
-1. **`check-generated-and-lint-code`**:
-   - Runs `make generate` and checks `git status`. If any generated files have uncommitted drift, the build fails.
-   - Runs `make prepare` to enforce module cleanliness (`go mod tidy`) and linting (`golangci-lint`).
-2. **`test-and-resources`**:
-   - Sets up the STACKIT CLI and logs in using QA service credentials.
-   - Provisions temporary PubSub topics and subscriptions (`./scripts/create-pubsub-resources.sh`).
-   - Runs `make test ENABLE_TEST_COVERAGE=true` against the live QA environment.
-   - Automatically cleans up and deletes all provisioned resources upon completion (`./scripts/delete-pubsub-resources.sh`).
+1. **CI Pipeline (`.github/workflows/ci.yml`)** — runs on pushes/PRs to `main`, release tags (`v*.*`), and via `workflow_dispatch`:
+   - **`check-license`**: Verifies Apache 2.0 license headers across all repository files.
+   - **`check-generated-and-lint-code`**:
+     - Runs `make generate` and checks `git status`. If any generated files have uncommitted drift, the build fails.
+     - Runs `make prepare` to enforce module cleanliness (`go mod tidy`) and linting (`golangci-lint`).
+2. **Integration Tests (`.github/workflows/integration.yml`)** — runs on pushes/PRs to `main` and via `workflow_dispatch`:
+   - **`integration` (`Test & Resource Management`)**:
+     - Sets up the STACKIT CLI and logs in using QA service credentials.
+     - Provisions temporary PubSub topics and subscriptions (`./scripts/create-pubsub-resources.sh`).
+     - Runs `make test` against the live QA environment.
+     - Automatically cleans up and deletes all provisioned resources upon completion (`./scripts/delete-pubsub-resources.sh`).
+   - **Configured GitHub Secrets**: `STACKIT_SERVICE_ACCOUNT_KEY`, `STACKIT_PROJECT_ID`.
+   - **Optional GitHub Repository Variables** (with built-in QA defaults and `workflow_dispatch` overrides): `STACKIT_REGION`, `CONTROL_PLANE_BASE_URL`, `DATA_PLANE_ENVIRONMENT`, `TOKEN_CUSTOM_URI`, `PUBLISHER_MAIL` (auto-derived from `STACKIT_SERVICE_ACCOUNT_KEY` if unset).
 
 Before submitting your PR, ensure that `make generate` and `make prepare` leave your working tree clean and that all local tests pass.
