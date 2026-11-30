@@ -32,6 +32,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
 jobs:
   check-license:
     runs-on: ubuntu-latest
