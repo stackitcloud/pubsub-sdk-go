@@ -90,26 +90,31 @@ var _ = Describe("SDKError Interfaces", func() {
 
 	Context("APIError", func() {
 		It("parses standard JSON error responses", func() {
-			body := []byte(`{"message": "topic does not exist", "error": "topic_not_found"}`)
-			err := pubsub.NewAPIError(http.StatusNotFound, body)
+			body := []byte(`{"message": "subscription access denied", "error": "forbidden"}`)
+			err := pubsub.NewAPIError(http.StatusForbidden, body)
 
 			// Format and properties
-			Expect(err.Error()).To(Equal("pubsub api error (status: 404, code: topic_not_found): topic does not exist"))
-			Expect(err.Code).To(Equal("topic_not_found"))
-			Expect(err.Msg).To(Equal("topic does not exist"))
+			Expect(err.Error()).To(Equal("pubsub api error (status: 403, code: forbidden): subscription access denied"))
+			Expect(err.Code).To(Equal("forbidden"))
+			Expect(err.Msg).To(Equal("subscription access denied"))
 
 			// Status checkers
-			Expect(err.IsNotFound()).To(BeTrue())
+			Expect(err.IsForbidden()).To(BeTrue())
 			Expect(err.IsConflict()).To(BeFalse())
-			Expect(err.IsTransient()).To(BeFalse(), "404 is not transient")
+			Expect(err.IsTransient()).To(BeFalse(), "403 is not transient")
 		})
 
 		It("identifies transient server and rate limit errors", func() {
+			err429 := pubsub.NewAPIError(http.StatusTooManyRequests, []byte(`{"message": "slow down"}`))
+			Expect(err429.IsTooManyRequests()).To(BeTrue())
+			Expect(err429.IsTransient()).To(BeTrue(), "429 should be transient")
+
 			err500 := pubsub.NewAPIError(http.StatusInternalServerError, []byte(`{"message": "server on fire"}`))
 			Expect(err500.IsTransient()).To(BeTrue(), "500 should be transient")
 
-			err429 := pubsub.NewAPIError(http.StatusTooManyRequests, []byte(`{"message": "slow down"}`))
-			Expect(err429.IsTransient()).To(BeTrue(), "429 should be transient")
+			err503 := pubsub.NewAPIError(http.StatusServiceUnavailable, []byte(`{"message": "service unavailable"}`))
+			Expect(err503.IsServiceUnavailable()).To(BeTrue())
+			Expect(err503.IsTransient()).To(BeTrue(), "503 should be transient")
 		})
 
 		It("falls back cleanly on malformed JSON or plain text", func() {
@@ -137,15 +142,25 @@ var _ = Describe("SDKError Interfaces", func() {
 			Expect(err.Msg).To(Equal("api request failed with no response body"))
 		})
 
-		It("identifies unauthorized, conflict, and payload too large errors", func() {
+		It("identifies non-transient client errors (400, 401, 403, 409, 413)", func() {
+			err400 := pubsub.NewAPIError(http.StatusBadRequest, []byte(`{"message": "bad request"}`))
+			Expect(err400.IsBadRequest()).To(BeTrue())
+			Expect(err400.IsTransient()).To(BeFalse(), "400 is not transient")
+
 			err401 := pubsub.NewAPIError(http.StatusUnauthorized, []byte(`{"message": "unauthorized"}`))
 			Expect(err401.IsUnauthorized()).To(BeTrue())
+			Expect(err401.IsTransient()).To(BeFalse(), "401 is not transient")
+
+			err403 := pubsub.NewAPIError(http.StatusForbidden, []byte(`{"message": "forbidden"}`))
+			Expect(err403.IsForbidden()).To(BeTrue())
+			Expect(err403.IsTransient()).To(BeFalse(), "403 is not transient")
 
 			err409 := pubsub.NewAPIError(http.StatusConflict, []byte(`{"message": "resource conflict"}`))
 			Expect(err409.IsConflict()).To(BeTrue())
 
 			err413 := pubsub.NewAPIError(http.StatusRequestEntityTooLarge, []byte(`{"message": "message too big"}`))
 			Expect(err413.IsRequestEntityTooLarge()).To(BeTrue())
+			Expect(err413.IsTransient()).To(BeFalse(), "413 is not transient")
 		})
 
 		It("correctly unwraps an underlying error", func() {

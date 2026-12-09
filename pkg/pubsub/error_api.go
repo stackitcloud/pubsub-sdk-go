@@ -40,9 +40,19 @@ func (e *APIError) IsTransient() bool {
 	return e.StatusCode == http.StatusTooManyRequests || e.StatusCode >= 500
 }
 
-// IsNotFound returns true if the API returned a 404 (e.g., Topic or Subscription doesn't exist).
-func (e *APIError) IsNotFound() bool {
-	return e.StatusCode == http.StatusNotFound
+// IsForbidden returns true if the API returned a 403 (e.g., insufficient permissions or non-existent subscription).
+func (e *APIError) IsForbidden() bool {
+	return e.StatusCode == http.StatusForbidden
+}
+
+// IsTooManyRequests returns true if the API returned a 429.
+func (e *APIError) IsTooManyRequests() bool {
+	return e.StatusCode == http.StatusTooManyRequests
+}
+
+// IsServiceUnavailable returns true if the API returned a 503.
+func (e *APIError) IsServiceUnavailable() bool {
+	return e.StatusCode == http.StatusServiceUnavailable
 }
 
 // IsConflict returns true if the API returned a 409 (e.g., resource modified by another client).
