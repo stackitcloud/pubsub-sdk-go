@@ -105,7 +105,7 @@ func TestWire(t *testing.T) {
 	t.Run("maps 400 on ack and nack to non-transient APIError", func(t *testing.T) {
 		g := gomega.NewWithT(t)
 		rt := stubRoundTripper(func(*http.Request) *http.Response {
-			return jsonResponse(http.StatusBadRequest, `{"message":"invalid ackIds","error":"bad_request"}`)
+			return jsonResponse(http.StatusBadRequest, `{"error":"invalid ackIds"}`)
 		})
 		subscriber := pubsub.NewSubscriber(uuid.New(), uuid.New(), pubsub.WithHTTPRoundTripper(rt))
 
@@ -116,6 +116,7 @@ func TestWire(t *testing.T) {
 			var apiErr *pubsub.APIError
 			g.Expect(errors.As(err, &apiErr)).To(gomega.BeTrue())
 			g.Expect(apiErr.StatusCode).To(gomega.Equal(http.StatusBadRequest))
+			g.Expect(apiErr.Msg).To(gomega.Equal("invalid ackIds"))
 			g.Expect(apiErr.IsBadRequest()).To(gomega.BeTrue())
 			g.Expect(apiErr.IsTransient()).To(gomega.BeFalse())
 		}
@@ -124,7 +125,7 @@ func TestWire(t *testing.T) {
 	t.Run("maps 401 to non-transient unauthorized APIError", func(t *testing.T) {
 		g := gomega.NewWithT(t)
 		rt := stubRoundTripper(func(*http.Request) *http.Response {
-			return jsonResponse(http.StatusUnauthorized, `{"message":"invalid token","error":"unauthorized"}`)
+			return jsonResponse(http.StatusUnauthorized, `{"error":"Error validating token"}`)
 		})
 		publisher := pubsub.NewPublisher(uuid.New(), pubsub.WithHTTPRoundTripper(rt))
 
@@ -132,6 +133,7 @@ func TestWire(t *testing.T) {
 		var apiErr *pubsub.APIError
 		g.Expect(errors.As(err, &apiErr)).To(gomega.BeTrue())
 		g.Expect(apiErr.StatusCode).To(gomega.Equal(http.StatusUnauthorized))
+		g.Expect(apiErr.Msg).To(gomega.Equal("Error validating token"))
 		g.Expect(apiErr.IsUnauthorized()).To(gomega.BeTrue())
 		g.Expect(apiErr.IsTransient()).To(gomega.BeFalse())
 	})
@@ -139,7 +141,7 @@ func TestWire(t *testing.T) {
 	t.Run("maps 403 for non-existent subscription to non-transient forbidden APIError", func(t *testing.T) {
 		g := gomega.NewWithT(t)
 		rt := stubRoundTripper(func(*http.Request) *http.Response {
-			return jsonResponse(http.StatusForbidden, `{"message":"subscription does not exist or forbidden","error":"forbidden"}`)
+			return jsonResponse(http.StatusForbidden, `{"error":"Forbidden"}`)
 		})
 		subscriber := pubsub.NewSubscriber(uuid.New(), uuid.New(), pubsub.WithHTTPRoundTripper(rt))
 
@@ -147,6 +149,7 @@ func TestWire(t *testing.T) {
 		var apiErr *pubsub.APIError
 		g.Expect(errors.As(err, &apiErr)).To(gomega.BeTrue())
 		g.Expect(apiErr.StatusCode).To(gomega.Equal(http.StatusForbidden))
+		g.Expect(apiErr.Msg).To(gomega.Equal("Forbidden"))
 		g.Expect(apiErr.IsForbidden()).To(gomega.BeTrue())
 		g.Expect(apiErr.IsTransient()).To(gomega.BeFalse())
 	})
@@ -154,7 +157,7 @@ func TestWire(t *testing.T) {
 	t.Run("maps 413 on publish, ack, and nack to non-transient APIError", func(t *testing.T) {
 		g := gomega.NewWithT(t)
 		rt := stubRoundTripper(func(*http.Request) *http.Response {
-			return jsonResponse(http.StatusRequestEntityTooLarge, `{"message":"payload too large","error":"payload_too_large"}`)
+			return jsonResponse(http.StatusRequestEntityTooLarge, `{"error":"Request Entity Too Large"}`)
 		})
 		topicID := uuid.New()
 		publisher := pubsub.NewPublisher(topicID, pubsub.WithHTTPRoundTripper(rt))
@@ -168,25 +171,58 @@ func TestWire(t *testing.T) {
 			var apiErr *pubsub.APIError
 			g.Expect(errors.As(err, &apiErr)).To(gomega.BeTrue())
 			g.Expect(apiErr.StatusCode).To(gomega.Equal(http.StatusRequestEntityTooLarge))
+			g.Expect(apiErr.Msg).To(gomega.Equal("Request Entity Too Large"))
 			g.Expect(apiErr.IsRequestEntityTooLarge()).To(gomega.BeTrue())
 			g.Expect(apiErr.IsTransient()).To(gomega.BeFalse())
 		}
 	})
 
-	t.Run("maps 429, 500, and 503 to transient APIError", func(t *testing.T) {
+	t.Run("maps 408, 429, 500, and 503 to transient APIError", func(t *testing.T) {
 		g := gomega.NewWithT(t)
 		cases := []struct {
-			status int
-			check  func(*pubsub.APIError) bool
+			status      int
+			contentType string
+			body        string
+			expectedMsg string
+			check       func(*pubsub.APIError) bool
 		}{
-			{status: http.StatusTooManyRequests, check: (*pubsub.APIError).IsTooManyRequests},
-			{status: http.StatusInternalServerError, check: nil},
-			{status: http.StatusServiceUnavailable, check: (*pubsub.APIError).IsServiceUnavailable},
+			{
+				status:      http.StatusRequestTimeout,
+				contentType: "application/json",
+				body:        `{"error":"Request Timeout"}`,
+				expectedMsg: "Request Timeout",
+				check:       nil,
+			},
+			{
+				status:      http.StatusTooManyRequests,
+				contentType: "text/plain",
+				body:        "Too Many Requests",
+				expectedMsg: "Too Many Requests",
+				check:       (*pubsub.APIError).IsTooManyRequests,
+			},
+			{
+				status:      http.StatusInternalServerError,
+				contentType: "application/json",
+				body:        `{"error":"Internal Server Error"}`,
+				expectedMsg: "Internal Server Error",
+				check:       (*pubsub.APIError).IsInternalServerError,
+			},
+			{
+				status:      http.StatusServiceUnavailable,
+				contentType: "application/json",
+				body:        `{"error":"Service Unavailable"}`,
+				expectedMsg: "Service Unavailable",
+				check:       (*pubsub.APIError).IsServiceUnavailable,
+			},
 		}
 
 		for _, tc := range cases {
 			rt := stubRoundTripper(func(*http.Request) *http.Response {
-				return jsonResponse(tc.status, `{"message":"transient failure"}`)
+				return &http.Response{
+					StatusCode: tc.status,
+					Header:     http.Header{"Content-Type": []string{tc.contentType}},
+					Body:       io.NopCloser(bytes.NewBufferString(tc.body)),
+				}
 			})
 			publisher := pubsub.NewPublisher(uuid.New(), pubsub.WithHTTPRoundTripper(rt))
 
@@ -194,6 +230,7 @@ func TestWire(t *testing.T) {
 			var apiErr *pubsub.APIError
 			g.Expect(errors.As(err, &apiErr)).To(gomega.BeTrue())
 			g.Expect(apiErr.StatusCode).To(gomega.Equal(tc.status))
+			g.Expect(apiErr.Msg).To(gomega.Equal(tc.expectedMsg))
 			g.Expect(apiErr.IsTransient()).To(gomega.BeTrue())
 			if tc.check != nil {
 				g.Expect(tc.check(apiErr)).To(gomega.BeTrue())

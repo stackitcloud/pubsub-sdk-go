@@ -107,7 +107,7 @@ err = subscriber.Ack(ctx, ackIDs)
 ### 5. Error Handling
 
 The SDK returns specific error types to help you handle different failure scenarios:
-* `pubsub.APIError`: Represents an error returned by the PubSub API (e.g., 403 Forbidden if a subscription doesn't exist or permissions are missing).
+* `pubsub.APIError`: Represents an error returned by the PubSub API (e.g., 403 Forbidden if a resource doesn't exist or permissions are missing).
 * `pubsub.NetworkError`: Represents a client-side network issue (e.g., a timeout).
 
 ```go
@@ -116,11 +116,11 @@ err := publisher.PublishStrings(ctx, "Hello, PubSub!")
 if err != nil {
     var apiErr *pubsub.APIError
     if errors.As(err, &apiErr) {
-        log.Printf("API Error [%d]: %s (Code: %s)\n",
-            apiErr.StatusCode, apiErr.Msg, apiErr.Code)
+        log.Printf("API Error [%d]: %s\n",
+            apiErr.StatusCode, apiErr.Msg)
 
         if apiErr.IsForbidden() {
-            log.Println("Action required: Insufficient permissions or the specified subscription does not exist.")
+            log.Println("Action required: Insufficient permissions or the specified resource does not exist.")
         }
         return
     }
