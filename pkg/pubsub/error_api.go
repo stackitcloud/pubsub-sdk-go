@@ -22,32 +22,42 @@ import (
 
 // APIError represents an error returned by the StackIT Pub/Sub API.
 type APIError struct {
-	StatusCode int    `json:"statusCode"`
-	Code       string `json:"code"`
-	Msg        string `json:"message"`
-	Err        error  `json:"-"`
+	StatusCode int
+	Msg        string
+	Err        error
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("pubsub api error (status: %d, code: %s): %s",
-		e.StatusCode, e.Code, e.Msg)
+	return fmt.Sprintf("pubsub api error (status: %d): %s", e.StatusCode, e.Msg)
 }
 
 func (e *APIError) Unwrap() error { return e.Err }
 
 func (e *APIError) IsTransient() bool {
-	// 429 Too Many Requests and 5xx Server Errors are typically retryable.
-	return e.StatusCode == http.StatusTooManyRequests || e.StatusCode >= 500
+	// 408 Request Timeout, 429 Too Many Requests, and 5xx Server Errors are typically retryable.
+	return e.StatusCode == http.StatusRequestTimeout ||
+		e.StatusCode == http.StatusTooManyRequests ||
+		e.StatusCode >= 500
 }
 
-// IsNotFound returns true if the API returned a 404 (e.g., Topic or Subscription doesn't exist).
-func (e *APIError) IsNotFound() bool {
-	return e.StatusCode == http.StatusNotFound
+// IsForbidden returns true if the API returned a 403 (e.g., insufficient permissions or non-existent subscription).
+func (e *APIError) IsForbidden() bool {
+	return e.StatusCode == http.StatusForbidden
 }
 
-// IsConflict returns true if the API returned a 409 (e.g., resource modified by another client).
-func (e *APIError) IsConflict() bool {
-	return e.StatusCode == http.StatusConflict
+// IsTooManyRequests returns true if the API returned a 429.
+func (e *APIError) IsTooManyRequests() bool {
+	return e.StatusCode == http.StatusTooManyRequests
+}
+
+// IsInternalServerError returns true if the API returned a 500.
+func (e *APIError) IsInternalServerError() bool {
+	return e.StatusCode == http.StatusInternalServerError
+}
+
+// IsServiceUnavailable returns true if the API returned a 503.
+func (e *APIError) IsServiceUnavailable() bool {
+	return e.StatusCode == http.StatusServiceUnavailable
 }
 
 // IsUnauthorized returns true if the API returned a 401.
@@ -87,30 +97,17 @@ func NewAPIError(statusCode int, body []byte, opts ...APIErrorOption) *APIError 
 	}
 
 	var payload struct {
-		Message string `json:"message"`
-		Error   string `json:"error,omitempty"`
+		Error string `json:"error"`
 	}
 
-	err := json.Unmarshal(body, &payload)
-	if err != nil || (payload.Message == "" && payload.Error == "") {
-		apiErr.Msg = string(body)
-		if apiErr.Msg == "" {
-			apiErr.Msg = "api request failed with no response body"
-		}
-		apiErr.Code = "unknown_error"
+	if err := json.Unmarshal(body, &payload); err == nil && payload.Error != "" {
+		apiErr.Msg = payload.Error
 		return apiErr
 	}
 
-	if payload.Message != "" {
-		apiErr.Msg = payload.Message
-	} else {
-		apiErr.Msg = "api request failed"
-	}
-
-	if payload.Error != "" {
-		apiErr.Code = payload.Error
-	} else {
-		apiErr.Code = "api_error"
+	apiErr.Msg = string(body)
+	if apiErr.Msg == "" {
+		apiErr.Msg = "api request failed with no response body"
 	}
 
 	return apiErr
