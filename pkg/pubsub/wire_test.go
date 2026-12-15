@@ -102,6 +102,27 @@ func TestWire(t *testing.T) {
 		g.Expect(apiErr.Msg).To(gomega.ContainSubstring("gateway page"))
 	})
 
+	t.Run("maps 400 on publish with too many messages to non-transient APIError", func(t *testing.T) {
+		g := gomega.NewWithT(t)
+		rt := stubRoundTripper(func(*http.Request) *http.Response {
+			return jsonResponse(http.StatusBadRequest, `{"error": "Too many messages: 33 exceeds maximum of 32"}`)
+		})
+		publisher := pubsub.NewPublisher(uuid.New(), pubsub.WithHTTPRoundTripper(rt))
+
+		messages := make([][]byte, 33)
+		for i := range messages {
+			messages[i] = payload
+		}
+
+		err := publisher.Publish(context.Background(), messages)
+		var apiErr *pubsub.APIError
+		g.Expect(errors.As(err, &apiErr)).To(gomega.BeTrue())
+		g.Expect(apiErr.StatusCode).To(gomega.Equal(http.StatusBadRequest))
+		g.Expect(apiErr.IsBadRequest()).To(gomega.BeTrue())
+		g.Expect(apiErr.IsTransient()).To(gomega.BeFalse())
+		g.Expect(apiErr.Error()).To(gomega.ContainSubstring("Too many messages"))
+	})
+
 	t.Run("maps 400 on ack and nack to non-transient APIError", func(t *testing.T) {
 		g := gomega.NewWithT(t)
 		rt := stubRoundTripper(func(*http.Request) *http.Response {
