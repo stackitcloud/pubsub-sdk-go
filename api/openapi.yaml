@@ -61,12 +61,12 @@ paths:
   /v1alpha/purge:
     post:
       operationId: purge-topic
-      description: Purge all messages within a topic without deleting the topic itself.
+      description: Asynchronously purge all messages within a topic without deleting the topic itself.
       tags:
         - topics
       responses:
-        '204':
-          description: Topic has been purged successfully.
+        '202':
+          description: Purge request accepted and scheduled for asynchronous processing.
         '400':
           $ref: '#/components/responses/badRequest'
         '401':

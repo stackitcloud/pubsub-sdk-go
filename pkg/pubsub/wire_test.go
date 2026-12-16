@@ -237,4 +237,19 @@ func TestWire(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("accepts 202 and 204 for Purge", func(t *testing.T) {
+		g := gomega.NewWithT(t)
+		for _, status := range []int{http.StatusAccepted, http.StatusNoContent} {
+			rt := stubRoundTripper(func(*http.Request) *http.Response {
+				return &http.Response{
+					StatusCode: status,
+					Header:     http.Header{},
+					Body:       io.NopCloser(bytes.NewBuffer(nil)),
+				}
+			})
+			publisher := pubsub.NewPublisher(uuid.New(), pubsub.WithHTTPRoundTripper(rt))
+			g.Expect(publisher.Purge(context.Background())).To(gomega.Succeed())
+		}
+	})
 }
