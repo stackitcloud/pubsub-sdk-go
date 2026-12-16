@@ -106,7 +106,7 @@ func (p *Publisher) Publish(ctx context.Context, messages [][]byte) error {
 	return nil
 }
 
-// Purge removes all messages currently stored in the topic.
+// Purge schedules an asynchronous purge of all messages currently stored in the topic.
 func (p *Publisher) Purge(ctx context.Context) error {
 	p.logger.V(4).Info("purging topic")
 
@@ -115,12 +115,12 @@ func (p *Publisher) Purge(ctx context.Context) error {
 		return NewNetworkError("failed to execute purge topic request", err)
 	}
 
-	if resp.StatusCode() != http.StatusNoContent {
+	if resp.StatusCode() != http.StatusAccepted && resp.StatusCode() != http.StatusNoContent { // StatusNoContent is kept for backward compatibility
 		return NewAPIError(resp.StatusCode(), resp.Body)
 	}
 
 	p.logger.V(4).Info(
-		"topic purged successfully",
+		"topic purge accepted",
 		"status_code", resp.StatusCode(),
 	)
 	return nil
