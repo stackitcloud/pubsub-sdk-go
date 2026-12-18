@@ -61,12 +61,17 @@ paths:
   /v1alpha/purge:
     post:
       operationId: purge-topic
-      description: Asynchronously purge all messages within a topic without deleting the topic itself.
+      description: |-
+        Purge all messages within a topic without deleting the topic itself.
+        The purge may still be running after the `202` response.
+        On large topics this can take several minutes.
+
+        > **Warning:** While the purge runs, requests to all topics of the project can stall or fail with `503`.
       tags:
         - topics
       responses:
         '202':
-          description: Purge request accepted and scheduled for asynchronous processing.
+          description: Purge started.
         '400':
           $ref: '#/components/responses/badRequest'
         '401':
@@ -91,7 +96,7 @@ paths:
       parameters:
         - name: PubSub-Max-Messages
           in: header
-          description: The maximum number of messages to pull.
+          description: The maximum number of messages to pull. Fewer messages may be returned if the per-pull byte limit (8 MiB) is reached before the requested count.
           required: false
           schema:
             type: integer
@@ -206,7 +211,7 @@ components:
     unauthorized: # HTTP 401
       description: Unauthorized. You may have provided no or wrong credentials.
     forbidden: # HTTP 403
-      description: Forbidden. You do not have permission to perform this action.
+      description: Forbidden. You do not have permission to perform this action, or the specified resource does not exist.
     requestEntityTooLarge: # HTTP 413
       description: Request Entity Too Large. The payload size exceeds the maximum allowed limit.
     tooManyRequests: # HTTP 429
@@ -230,6 +235,8 @@ components:
       properties:
         messages:
           type: array
+          minItems: 1
+          maxItems: 32
           items:
             $ref: '#/components/schemas/publishMessage'
           description: The messages to publish.
