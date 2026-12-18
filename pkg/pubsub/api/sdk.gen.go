@@ -67,7 +67,7 @@ type SubscriptionId = openapi_types.UUID
 
 // PullMessagesParams defines parameters for PullMessages.
 type PullMessagesParams struct {
-	// PubSubMaxMessages The maximum number of messages to pull.
+	// PubSubMaxMessages The maximum number of messages to pull. Fewer messages may be returned if the per-pull byte limit (8 MiB) is reached before the requested count.
 	PubSubMaxMessages *int32 `json:"PubSub-Max-Messages,omitempty"`
 
 	// PubSubLongPullDuration The maximum amount of milliseconds to keep an connection open, awaiting a new message on the server.
