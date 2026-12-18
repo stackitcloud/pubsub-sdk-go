@@ -47,6 +47,8 @@ var _ = Describe("publish a message", func() {
 				msgsBefore, err := subscriber.Pull(ctx, pubsub.WithMaxMessages(10))
 				g.Expect(err).ToNot(HaveOccurred())
 				g.Expect(msgsBefore).ToNot(BeEmpty(), "Topic should have messages before purge")
+				// nack so the messages stay visible for the purge check instead of until the ack deadline
+				g.Expect(subscriber.Nack(ctx, msgsBefore.AckIDs())).To(Succeed())
 			}).WithTimeout(5 * time.Second).WithPolling(500 * time.Millisecond).Should(Succeed())
 
 			err = publisher.Purge(ctx)
@@ -55,6 +57,9 @@ var _ = Describe("publish a message", func() {
 			Eventually(func(g Gomega) {
 				msgsAfter, err := subscriber.Pull(ctx, pubsub.WithMaxMessages(10))
 				g.Expect(err).ToNot(HaveOccurred())
+				if len(msgsAfter) > 0 {
+					g.Expect(subscriber.Nack(ctx, msgsAfter.AckIDs())).To(Succeed())
+				}
 				g.Expect(msgsAfter).To(BeEmpty(), "Topic should be empty after purge")
 			}).WithTimeout(5 * time.Second).WithPolling(500 * time.Millisecond).Should(Succeed())
 		})
