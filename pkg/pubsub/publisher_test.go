@@ -16,6 +16,7 @@ package pubsub_test
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,6 +33,22 @@ var _ = Describe("publish a message", func() {
 			err := publisher.PublishStrings(ctx, "Hello, Stackit!")
 
 			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("should return a 400 APIError when publishing too many messages", func(ctx context.Context) {
+			publisher := pubsub.NewPublisher(topicId, pubsub.WithHTTPRoundTripper(rt), pubsub.WithHost(environment))
+
+			messages := make([][]byte, 33)
+			for i := range messages {
+				messages[i] = []byte("message")
+			}
+
+			err := publisher.Publish(ctx, messages)
+			var apiErr *pubsub.APIError
+			Expect(errors.As(err, &apiErr)).To(BeTrue())
+			Expect(apiErr.IsBadRequest()).To(BeTrue())
+			Expect(apiErr.IsTransient()).To(BeFalse())
+			Expect(apiErr.Error()).To(ContainSubstring("Too many messages"))
 		})
 	})
 
